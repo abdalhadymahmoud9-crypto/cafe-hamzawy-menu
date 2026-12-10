@@ -663,7 +663,8 @@ function renderSite() {
   const btn = document.getElementById('primaryOrderBtn');
   const lbl = btn && btn.querySelector('span:last-child');
   if (btn && lbl) {
-    if (t.type === 'tel') { btn.style.background = 'var(--brand)'; lbl.textContent = 'اتصل بالمطعم'; }
+    if (t.type === 'whatsapp') { btn.style.background = 'var(--wa)'; lbl.textContent = 'إرسال الطلب على واتساب'; }
+    else if (t.type === 'tel') { btn.style.background = 'var(--brand)'; lbl.textContent = 'اتصل بالمطعم'; }
     else if (t.type === 'link') { btn.style.background = 'var(--brand)'; lbl.textContent = 'اطلب من موقع المطعم'; }
     else if (t.type === 'none') {
       btn.style.background = 'var(--danger)';
