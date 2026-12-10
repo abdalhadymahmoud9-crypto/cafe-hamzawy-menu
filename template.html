@@ -523,11 +523,12 @@ ul { list-style: none; }
 <script>
 /* =========================================================================
    قالب منيو أوردر — عدّل SITE والمنيو بس، والباقي بيشتغل لوحده.
-   السطور اللي لازم تتغير لكل مطعم:
-     1) SITE: الاسم، الوصف، المواعيد، رقم الواتساب (دولي بدون +)، ملاحظة الأسعار، الفوتر.
-     2) MENU_ITEMS: الأصناف (name / category / price / desc / image / sizes / addons).
-     3) CATEGORIES: الأقسام.
-   رقم واتساب فاضي = زرار الإرسال بيقف ويقول إن الرقم مش متظبط (مافيش أوردر بيروح لمكان غلط).
+
+   قواعد الأمان اللي القالب بيفرضها لوحده (متشيلهاش):
+   - رقم واتساب فاضي أو مش موجود = زرار الإرسال بيتقفل وبيبان تحذير أحمر في السلة،
+     ومفيش أوردر بيروح لمكان غلط.
+   - صنف من غير سعر أو بسعر صفر بيتشال من الصفحة (مفيش سعر مخترع ومفيش حاجة مجانية بتتباع).
+   - سطر "الأسعار تقديرية" في رسالة الواتساب بيتبع SITE.notice، مش ثابت.
    ========================================================================= */
 
 const SITE = {
@@ -538,10 +539,11 @@ const SITE = {
   currency: "ج.م",
   tables: ["ترابيزة 1", "ترابيزة 2", "ترابيزة 3", "ترابيزة 4", "ترابيزة VIP"],
   delivery: true,
-  notice: {                     // سيبها فاضية لو الأسعار رسمية
+  notice: {                     // سيبها فاضية {} لو الأسعار رسمية
     label: "ملاحظة",
     title: "الأسعار دي تقديرية للعرض",
-    text: "المنيو الرسمي وأسعاره بيجي من المطعم نفسه، وأول ما يوصلنا بنستبدل الأسعار هنا بالحقيقية."
+    text: "المنيو الرسمي وأسعاره بيجي من المطعم نفسه، وأول ما يوصلنا بنستبدل الأسعار هنا بالحقيقية.",
+    orderLine: "ملاحظة: الأسعار دي تقديرية من صفحة العرض لحد ما منيو المطعم الرسمي يوصلنا."
   },
   footer: {
     title: "اسم المطعم — العنوان",
@@ -550,8 +552,25 @@ const SITE = {
   }
 };
 
-const CAFE_WHATSAPP_NUMBER = SITE.whatsapp;   // محتاجه buildWhatsAppMessage
+const CAFE_WHATSAPP_NUMBER = SITE.whatsapp;   // رقم المطعم
 const CAFE_NAME = SITE.brand;
+
+/* رقم الواتساب بيتقرا بشكل دفاعي: لو حد استبدل بلوك البيانات ومسح السطرين اللي فوق،
+   الصفحة بتفضل شغالة والزرار بيقول إن الرقم مش متظبط بدل ما يرمي إيرور. */
+function getWhatsAppNumber() {
+  try {
+    if (typeof CAFE_WHATSAPP_NUMBER !== 'undefined' && CAFE_WHATSAPP_NUMBER) return String(CAFE_WHATSAPP_NUMBER).trim();
+  } catch (e) {}
+  try {
+    if (typeof SITE !== 'undefined' && SITE && SITE.whatsapp) return String(SITE.whatsapp).trim();
+  } catch (e) {}
+  return '';
+}
+function getBrandName() {
+  try { if (typeof CAFE_NAME !== 'undefined' && CAFE_NAME) return CAFE_NAME; } catch (e) {}
+  try { if (typeof SITE !== 'undefined' && SITE && SITE.brand) return SITE.brand; } catch (e) {}
+  return 'المطعم';
+}
 
 const CATEGORIES = [
   { id: 'all', name: 'الكل' },
@@ -562,7 +581,8 @@ const CATEGORIES = [
 
 const img = (id) => `https://images.pexels.com/photos/${id}/pexels-photo-${id}.jpeg?auto=compress&cs=tinysrgb&w=600&h=600&fit=crop`;
 
-/* مثال بسيط: صنفين. انسخ الشكل ده لكل صنف في منيو المطعم. */
+/* مثال بسيط: صنفين. انسخ الشكل ده لكل صنف في منيو المطعم.
+   الصنف لازم يكون له name و price أكبر من صفر، وإلا بيتشال من الصفحة. */
 const MENU_ITEMS = [
   { id: 1, name: 'صنف ساخن', category: 'hot', popular: true, badge: 'الأكثر طلباً', price: 45,
     desc: 'وصف قصير للصنف في سطر أو اتنين.',
@@ -575,6 +595,15 @@ const MENU_ITEMS = [
     image: img(35229818), hasSizes: false,
     addons: [{ name: 'كريمة مخفوقة', price: 10 }] }
 ];
+
+/* الأصناف اللي بتتباع فعلاً: ليها اسم وسعر حقيقي أكبر من صفر. */
+function saleItems() {
+  let src = [];
+  try { if (typeof MENU_ITEMS !== 'undefined' && Array.isArray(MENU_ITEMS)) src = MENU_ITEMS; } catch (e) {}
+  const ok = src.filter(it => it && it.name && Number(it.price) > 0);
+  if (ok.length !== src.length) console.warn('اتشال ' + (src.length - ok.length) + ' صنف من غير سعر');
+  return ok;
+}
 
 const COMBO = { key: 'none', id: 0, name: '', price: 0 };
 
@@ -613,6 +642,22 @@ function renderSite() {
   $('footerLine').textContent = f.line || '';
   $('footerCredit').textContent = f.credit || '';
   $('footerCredit').classList.toggle('hidden', !f.credit);
+
+  /* رقم ناقص = تحذير ظاهر وزرار إرسال متقفل، مش زرار بيموت بصمت */
+  if (!getWhatsAppNumber()) {
+    const btn = document.querySelector('#cartDrawer .btn-wa');
+    if (btn) {
+      btn.style.background = 'var(--danger)';
+      const lbl = btn.querySelector('span:last-child');
+      if (lbl) lbl.textContent = 'رقم واتساب المطعم مش متظبط';
+    }
+    const bar = document.createElement('p');
+    bar.textContent = 'الصفحة مش متظبطة: رقم واتساب المطعم ناقص، والأوردر مش هيتبعت لحد ما يتحط.';
+    bar.style.cssText = 'margin:0 20px 12px;padding:10px 12px;border-radius:10px;background:#FBE9E7;color:#B3261E;font-size:13px;font-weight:600;line-height:1.6';
+    const app = document.querySelector('.app');
+    const sticky = document.querySelector('.app .sticky');
+    if (app && sticky) app.insertBefore(bar, sticky);
+  }
 
   if (!SITE.delivery) {
     $('modeDeliveryBtn').classList.add('hidden');
@@ -665,7 +710,7 @@ function resetFilters() { clearSearch(); selectCategory('all'); }
 
 /* ---------- menu ---------- */
 function renderMenu() {
-  const filtered = MENU_ITEMS.filter(item => {
+  const filtered = saleItems().filter(item => {
     const inCat = state.selectedCategory === 'all' ? true
       : state.selectedCategory === 'popular' ? item.popular
       : item.category === state.selectedCategory;
@@ -717,7 +762,7 @@ function quickAddCombo() {
   refresh(); showToast('تمت إضافة عرض اليوم');
 }
 function quickAddSimple(itemId) {
-  const item = MENU_ITEMS.find(i => i.id === itemId); if (!item) return;
+  const item = saleItems().find(i => i.id === itemId); if (!item) return;
   const size = item.hasSizes && item.sizes.length ? item.sizes[0] : null;
   const sizeName = size ? size.name : '';
   addToCart({ cartKey: `${item.id}_${sizeName}__`, itemId: item.id, name: item.name,
@@ -736,7 +781,7 @@ function quickDecreaseItem(itemId) {
 
 /* ---------- item sheet ---------- */
 function openItemModal(itemId) {
-  const item = MENU_ITEMS.find(i => i.id === itemId); if (!item) return;
+  const item = saleItems().find(i => i.id === itemId); if (!item) return;
   Object.assign(state, { activeModalItem: item, modalSelectedSizeIndex: 0, modalSelectedAddons: [], modalQty: 1 });
 
   $('modalCover').innerHTML = `
@@ -877,7 +922,7 @@ function buildWhatsAppMessage() {
   const note = $('generalOrderNote').value.trim();
   const sep = '----------------';
   let total = 0;
-  const L = [`*طلب جديد - ${CAFE_NAME}*`, sep];
+  const L = [`*طلب جديد - ${getBrandName()}*`, sep];
 
   if (state.orderMode === 'table') {
     L.push(`نوع الطلب: داخل الكافيه (${state.tableNumber})`);
@@ -898,21 +943,24 @@ function buildWhatsAppMessage() {
   });
 
   L.push(sep, `*الإجمالي: ${fmt(total)} ج.م*`);
-  L.push('', 'ملاحظة: الأسعار دي تقديرية من صفحة العرض لحد ما منيو المطعم الرسمي يوصلنا.');
+  const n = (typeof SITE !== 'undefined' && SITE && SITE.notice) ? SITE.notice : {};
+  const orderLine = n.orderLine || (n.title ? ('ملاحظة: ' + n.title) : '');
+  if (orderLine) L.push('', orderLine);
   if (note) L.push(`ملاحظات: ${note}`);
   return L.join('\n');
 }
 
 let lastGeneratedWhatsAppUrl = '';
 function submitOrderToWhatsApp(previewOnly) {
-  if (!CAFE_WHATSAPP_NUMBER) { showToast('رقم واتساب المطعم مش متظبط في الصفحة'); return; }
+  const waNumber = getWhatsAppNumber();
+  if (!waNumber) { showToast('رقم واتساب المطعم مش متظبط في الصفحة'); return; }
   if (!previewOnly && state.orderMode === 'delivery' && !$('deliveryAddressInput').value.trim()) {
     showToast('اكتب عنوان التوصيل أو رقم الموبايل');
     $('deliveryAddressInput').focus();
     return;
   }
   const msg = buildWhatsAppMessage();
-  lastGeneratedWhatsAppUrl = `https://wa.me/${CAFE_WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
+  lastGeneratedWhatsAppUrl = `https://wa.me/${waNumber}?text=${encodeURIComponent(msg)}`;
   if (previewOnly) {
     $('whatsappMessagePreviewText').textContent = msg;
     $('previewModal').classList.remove('hidden'); syncLock();
